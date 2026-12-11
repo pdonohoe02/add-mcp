@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.7.1] - 2026-12-10
+
+- fix global `list`, `remove`, and `sync` for Claude Code when only `~/.claude.json` exists. A global install writes `~/.claude.json` without creating `~/.claude/`, and Claude Code was detected only by `~/.claude/`, so the server just installed did not show up.
+- Goose's own `builtin`, `platform`, and `frontend` extensions (such as `developer` and `memory`) no longer show up in `list` and `sync`, and `remove` leaves them in place. Installing a server under one of their names now fails with an error instead of replacing the extension.
+- `--auto-approve` for Claude Code refuses a `.claude/settings.local.json` or `~/.claude/settings.json` that is not a JSON object, has a syntax error, or has a `permissions` value that is not an object or a `permissions.allow` value that is not an array. add-mcp used to replace a non-object file with new settings, and on a syntax error it had already written the server to `.mcp.json` or `~/.claude.json`. Now the install fails with the file name and neither file changes.
+
 ## [2.7.0] - 2026-12-02
 
 - JSON configs with a syntax error or a top level that is not an object are now left untouched, and the install or remove fails with the file name and, for a syntax error, the line and column. add-mcp used to edit a broken file in place and report success, and replaced a file whose top level was an array with fresh JSON. Removing the only server from a map with a trailing comma no longer leaves `{ , }` behind.
