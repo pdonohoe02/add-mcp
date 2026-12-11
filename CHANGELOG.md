@@ -1,9 +1,11 @@
 # Changelog
 
-## [2.7.1] - 2026-12-10
+## [Unreleased]
 
+- add the `devin` agent for Devin CLI and Devin Local in Devin Desktop. Project installs write `.devin/mcp_config.json` and global installs write `$XDG_CONFIG_HOME/devin/mcp_config.json` (default `~/.config/devin`, `%APPDATA%\devin` on Windows); `--scopes` is written as `oauthScopes`.
+- add the `amp` agent (alias `ampcode`). It writes the `amp.mcpServers` key in `.amp/settings.json` for project installs and `$XDG_CONFIG_HOME/amp/settings.json` (default `~/.config/amp/settings.json`) for global installs, keeping the file's other settings and comments.
 - fix OpenCode and GitHub Copilot CLI configs that start with a UTF-8 byte order mark, which Windows editors often save. Installs, `list`, and `remove` failed with `Invalid JSON`; they now read the file. A Copilot CLI file is written back without the byte order mark, since Copilot CLI parses it as strict JSON.
-- `list` and `remove` report a JSON config with a syntax error or a top level that is not an object, with the file name and, for a syntax error, the line and column. `list` showed no servers and no error, and `remove` reported success without removing anything. A Copilot CLI `.mcp.json` holding only `}` is now refused instead of read as empty.
+- `list` and `remove` report a JSON config with a syntax error or a top level that is not an object, with the file name. A syntax error also names the line and column, except in GitHub Copilot CLI and OpenCode configs, which report `Invalid JSON in <file>`. `list` showed no servers and no error, and `remove` reported success without removing anything. A Copilot CLI `.mcp.json` holding only `}` and a config holding an unclosed block comment such as `/* unclosed` are now refused instead of read as empty.
 - `remove` deletes every copy of a server name that a JSON config repeats. Only the first copy was removed, and agents read the last, so the server stayed installed. Comments inside that server map are not kept.
 - OpenCode `remove` no longer deletes a setting under `mcp.servers` that is not a server (for example `"note": "hello"`). `list` never showed it, and `remove` reported it as removed.
 
