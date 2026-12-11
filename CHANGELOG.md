@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.7.1] - 2026-12-10
+
+- fix `add-mcp sync` reporting `env differs` or `headers differ` for servers that are identical in both agents. Zed, Goose, OpenCode, and Kilo Code write an empty `env`, `envs`, `environment`, or `headers` object where Cursor, Claude Code, Claude Desktop, and VS Code leave the field out, so a second `add-mcp sync -y` skipped the servers the first run had just synced. An empty object and a missing field now count as the same.
+
 ## [2.7.0] - 2026-12-02
 
 - JSON configs with a syntax error or a top level that is not an object are now left untouched, and the install or remove fails with the file name and, for a syntax error, the line and column. add-mcp used to edit a broken file in place and report success, and replaced a file whose top level was an array with fresh JSON. Removing the only server from a map with a trailing comma no longer leaves `{ , }` behind.
