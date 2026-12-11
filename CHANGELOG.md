@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.1] - 2026-12-10
+
+- fix `-a` in `find`, `search`, and `remove`, and `--approve-tool` in `find` and `search`, taking the positional argument that follows them as another value. `add-mcp remove -a cursor neon -y` failed with `Invalid agents: neon`, and `add-mcp find -a cursor neon` lost its keyword. Each `-a` and `--approve-tool` now takes one value; repeat the flag for more (`-a cursor -a claude-code`).
+- fix `-a` values that are built-in JavaScript object properties (`constructor`, `toString`, and the like). `add-mcp <url> -a constructor -y` crashed with a `TypeError`, and `add-mcp list -a constructor` printed `undefined: not detected`. Both now exit with `Invalid agents: constructor`.
+- command targets follow shell quoting: `add-mcp "npx -y @neon/mcp --label 'a b'"` writes `"a b"` as one argument instead of `"'a"` and `"b'"`. Single quotes are literal, double quotes accept `\"` and `\\`, and a backslash outside quotes stays literal so Windows paths keep working. A target with an unclosed quote, such as `--name O'Brien`, now fails with an error and writes nothing; quote it or pass it with `--args`.
+- path targets split off trailing flags: `add-mcp "/usr/local/bin/my-server --flag"` writes `command: "/usr/local/bin/my-server"` and `args: ["--flag"]` instead of one command named `my-server --flag`. The path runs up to the first word that starts with `-` or `--` and has no `/` or `\` before any `=`, so spaces and dashes in paths such as `/Applications/My App -Beta/bin/server` still belong to the path. To pass a non-flag argument after a path with spaces, quote the path or use `--args`.
+
 ## [2.7.0] - 2026-12-02
 
 - JSON configs with a syntax error or a top level that is not an object are now left untouched, and the install or remove fails with the file name and, for a syntax error, the line and column. add-mcp used to edit a broken file in place and report success, and replaced a file whose top level was an array with fresh JSON. Removing the only server from a map with a trailing comma no longer leaves `{ , }` behind.
