@@ -14,7 +14,13 @@ import type {
   ParsedSource,
   TransportType,
 } from "./types.js";
-import { agents, githubCopilotCliProjectConfigKey } from "./agents.js";
+import {
+  agents,
+  githubCopilotCliProjectConfigKey,
+  isTransportSupported,
+  serverTransport,
+  unsupportedTransportError,
+} from "./agents.js";
 import {
   writeConfig,
   buildConfigWithKey,
@@ -439,6 +445,14 @@ export function installServerForAgent(
           error: invalidBearerTokenEnvMessage(serverConfig.bearerTokenEnv),
         };
       }
+    }
+    const transport = serverTransport(serverConfig);
+    if (!isTransportSupported(agentType, transport)) {
+      return {
+        success: false,
+        path: configPath,
+        error: unsupportedTransportError(agentType, transport),
+      };
     }
 
     // Strip optional fields the agent can't represent, then transform the

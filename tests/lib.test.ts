@@ -29,6 +29,7 @@ import {
   type McpServerConfig,
 } from "../src/lib.js";
 import { invalidBearerTokenEnvMessage } from "../src/schema.js";
+import { agents } from "../src/agents.js";
 
 const remote = (url: string): McpServerConfig => ({ type: "http", url });
 const pkg = (name: string): McpServerConfig => ({
@@ -383,6 +384,55 @@ await test("removeServer returns error result for unknown agent type", () => {
   assert.strictEqual(result.success, false);
   assert.strictEqual(result.removed, false);
   assert.ok(result.error?.includes("Unknown agent type"));
+});
+
+await test("upsertServer rejects a remote server for stdio-only Claude Desktop", () => {
+  const configPath = agents["claude-desktop"].configPath;
+  assert.strictEqual(existsSync(configPath), false);
+
+  const fresh = upsertServer(
+    "claude-desktop",
+    "neon",
+    remote("https://mcp.neon.tech/mcp"),
+    { local: false },
+  );
+  assert.strictEqual(fresh.success, false);
+  assert.strictEqual(fresh.path, configPath);
+  assert.match(
+    fresh.error ?? "",
+    /Claude Desktop doesn't support http transport/,
+  );
+  assert.match(fresh.error ?? "", /Settings → Connectors/);
+  assert.strictEqual(existsSync(configPath), false);
+
+  mkdirSync(join(configPath, ".."), { recursive: true });
+  const original = `{\n  "mcpServers": { "fs": { "command": "npx" } }\n}\n`;
+  writeFileSync(configPath, original);
+  try {
+    const sse = upsertServer(
+      "claude-desktop",
+      "events",
+      { type: "sse", url: "https://mcp.example.com/sse" },
+      { local: false },
+    );
+    assert.strictEqual(sse.success, false);
+    assert.match(sse.error ?? "", /doesn't support sse transport/);
+    assert.strictEqual(readFileSync(configPath, "utf-8"), original);
+
+    const stdio = upsertServer(
+      "claude-desktop",
+      "pg",
+      pkg("mcp-server-postgres"),
+      {
+        local: false,
+      },
+    );
+    assert.ok(stdio.success, stdio.error);
+    const servers = readJson(configPath).mcpServers as Record<string, unknown>;
+    assert.deepStrictEqual(Object.keys(servers), ["fs", "pg"]);
+  } finally {
+    rmSync(join(configPath, ".."), { recursive: true, force: true });
+  }
 });
 
 await test("upsertServer + removeServer reject local: true for global-only agents", () => {
