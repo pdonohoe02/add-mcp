@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.7.1] - 2026-12-10
+
+- Values entered for `${VAR}` placeholders in `--header`, `--env`, `--args`, and registry package arguments are now written exactly as typed. A value containing `$$`, `$&`, `` $` ``, or `$'` was rewritten before it reached the config (for example `abc$$def` became `abc$def`), and a value containing another placeholder such as `${B}` had that placeholder filled in with the next answer. A placeholder repeated within one value, or across the values of one `--header`, `--env`, or `--args` list, is now asked for once and reused.
+
 ## [2.7.0] - 2026-12-02
 
 - JSON configs with a syntax error or a top level that is not an object are now left untouched, and the install or remove fails with the file name and, for a syntax error, the line and column. add-mcp used to edit a broken file in place and report success, and replaced a file whose top level was an array with fresh JSON. Removing the only server from a map with a trailing comma no longer leaves `{ , }` behind.
