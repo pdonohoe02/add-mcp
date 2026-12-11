@@ -1,5 +1,9 @@
 # Changelog
 
+## [2.7.1] - 2026-12-10
+
+- fix `sync` replacing or deleting servers that share a name with a different server. A rename or addition onto a name that held a different server overwrote it, and a server added under a renamed server's old name was deleted by the rename (on every agent except OpenCode); `sync` exited 0 in both cases. Such renames and additions are now listed under "Skipped (name collisions)" and not written, the rest of the plan still runs, and `sync` exits 1. A server added under a renamed server's old name is kept.
+
 ## [2.7.0] - 2026-12-02
 
 - JSON configs with a syntax error or a top level that is not an object are now left untouched, and the install or remove fails with the file name and, for a syntax error, the line and column. add-mcp used to edit a broken file in place and report success, and replaced a file whose top level was an array with fresh JSON. Removing the only server from a map with a trailing comma no longer leaves `{ , }` behind.
