@@ -1,5 +1,11 @@
 # Changelog
 
+## [2.7.1] - 2026-12-10
+
+- fix the server name `find` picks for registry entries without a title. Only a leading `com.` is now removed, so `com.intercom/mcp` installs as `intercom` instead of `inter`, and `io.github.commerce/tool` as `io-github-commerce-tool` instead of `io-github-merce-tool`. A server installed under the old name stays in your config; reinstalling adds a second entry under the new name, so remove the old one with `add-mcp remove`.
+- `find` no longer fills remote URL placeholders such as `{constructor}` or `{toString}` with JavaScript built-ins (`function Object() { [native code] }`); they stay as placeholders like any other unset variable.
+- `find` exits with an error that names the server when a registry package argument has type `named` but no `name` (or a blank one). It used to crash with `TypeError: Cannot read properties of undefined (reading 'trim')`, or, for a blank name, write a bare `--` flag. Interactive installs fail before asking for any value.
+
 ## [2.7.0] - 2026-12-02
 
 - JSON configs with a syntax error or a top level that is not an object are now left untouched, and the install or remove fails with the file name and, for a syntax error, the line and column. add-mcp used to edit a broken file in place and report success, and replaced a file whose top level was an array with fresh JSON. Removing the only server from a map with a trailing comma no longer leaves `{ , }` behind.
