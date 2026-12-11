@@ -40,14 +40,13 @@ function detectIndent(text: string): {
   return result || { tabSize: 2, insertSpaces: true };
 }
 
+/** A file with a syntax error or a top level that is not an object is refused. */
 export function readJsonConfig(filePath: string): ConfigFile {
   if (!existsSync(filePath)) {
     return {};
   }
 
-  const content = readFileSync(filePath, "utf-8");
-  const parsed = jsonc.parse(content);
-  return parsed as ConfigFile;
+  return parseJsonConfig(filePath, readFileSync(filePath, "utf-8"), "");
 }
 
 export interface WriteJsonConfigOptions {
@@ -66,14 +65,14 @@ function position(content: string, offset: number): string {
 
 // jsonc-parser reads a UTF-8 byte order mark as an invalid symbol; editors
 // that save one still read the file as JSON.
-const withoutBom = (content: string) => content.replace(/^\uFEFF/, "");
+export const withoutBom = (content: string) => content.replace(/^\uFEFF/, "");
 
-/**
- * Empty and comment-only files are an empty config. A file with a syntax
- * error or a top level that is not an object is refused, because an edit
- * would keep it broken or replace it.
- */
-function parseForEdit(filePath: string, rawContent: string): ConfigFile {
+/** Empty and comment-only files are an empty config. */
+function parseJsonConfig(
+  filePath: string,
+  rawContent: string,
+  note: string,
+): ConfigFile {
   const content = withoutBom(rawContent);
   if (jsonc.stripComments(content).trim() === "") return {};
   const errors: jsonc.ParseError[] = [];
@@ -83,15 +82,24 @@ function parseForEdit(filePath: string, rawContent: string): ConfigFile {
   const [first] = errors;
   if (first) {
     throw new Error(
-      `${filePath} is not valid JSON: ${jsonc.printParseErrorCode(first.error)} at ${position(content, first.offset)}. add-mcp left the file unchanged.`,
+      `${filePath} is not valid JSON: ${jsonc.printParseErrorCode(first.error)} at ${position(content, first.offset)}.${note}`,
     );
   }
   if (!isConfigObject(parsed)) {
     throw new Error(
-      `${filePath} does not hold a JSON object at the top level. add-mcp left the file unchanged.`,
+      `${filePath} does not hold a JSON object at the top level.${note}`,
     );
   }
   return parsed;
+}
+
+/** An edit would keep a broken file broken, or replace a non-object one. */
+function parseForEdit(filePath: string, content: string): ConfigFile {
+  return parseJsonConfig(
+    filePath,
+    content,
+    " add-mcp left the file unchanged.",
+  );
 }
 
 function parses(content: string): boolean {
@@ -206,7 +214,10 @@ export function rewriteJsoncAsJson(filePath: string): void {
   if (!existsSync(filePath)) {
     return;
   }
-  const parsed: unknown = jsonc.parse(readFileSync(filePath, "utf-8"));
+  // Copilot CLI reads the file with JSON.parse, which rejects a byte order mark.
+  const parsed: unknown = jsonc.parse(
+    withoutBom(readFileSync(filePath, "utf-8")),
+  );
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
     return;
   }
@@ -237,6 +248,14 @@ export function removeJsonConfigKey(
     !isConfigObject(servers) ||
     !Object.prototype.hasOwnProperty.call(servers, serverName)
   ) {
+    return;
+  }
+  if (repeatsAKey(originalContent, configKeyPath, [serverName])) {
+    // jsonc.modify removes only the first copy, and agents read the last.
+    const rest = Object.fromEntries(
+      Object.entries(servers).filter(([name]) => name !== serverName),
+    );
+    writeChecked(filePath, remove(configKeyPath, rest));
     return;
   }
   let updatedContent = remove([...configKeyPath, serverName], undefined);

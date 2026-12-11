@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.7.1] - 2026-12-10
+
+- fix OpenCode and GitHub Copilot CLI configs that start with a UTF-8 byte order mark, which Windows editors often save. Installs, `list`, and `remove` failed with `Invalid JSON`; they now read the file. A Copilot CLI file is written back without the byte order mark, since Copilot CLI parses it as strict JSON.
+- `list` and `remove` report a JSON config with a syntax error or a top level that is not an object, with the file name and, for a syntax error, the line and column. `list` showed no servers and no error, and `remove` reported success without removing anything. A Copilot CLI `.mcp.json` holding only `}` is now refused instead of read as empty.
+- `remove` deletes every copy of a server name that a JSON config repeats. Only the first copy was removed, and agents read the last, so the server stayed installed. Comments inside that server map are not kept.
+- OpenCode `remove` no longer deletes a setting under `mcp.servers` that is not a server (for example `"note": "hello"`). `list` never showed it, and `remove` reported it as removed.
+
 ## [2.7.0] - 2026-12-02
 
 - JSON configs with a syntax error or a top level that is not an object are now left untouched, and the install or remove fails with the file name and, for a syntax error, the line and column. add-mcp used to edit a broken file in place and report success, and replaced a file whose top level was an array with fresh JSON. Removing the only server from a map with a trailing comma no longer leaves `{ , }` behind.
