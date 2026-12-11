@@ -161,14 +161,15 @@ function extractPackageName(input: string): string {
 /**
  * Split a command target into its executable and arguments.
  *
- * Arguments follow POSIX shell quoting: whitespace separates them, single
- * quotes are literal, and double quotes group text with `\"` and `\\` as the
- * only escapes. A backslash outside quotes stays literal, so Windows paths
+ * Whitespace separates arguments. A quote groups text only at the start of
+ * an argument: `'a b'` is literal and `"a b"` accepts `\"` and `\\` as
+ * escapes. Quotes inside a word stay literal, so `{"a":1}` and `don't` pass
+ * through unchanged, and so do backslashes outside quotes, so Windows paths
  * such as `node C:\mcp\server.js` keep working.
  *
- * An unquoted path target runs up to the first flag, so the spaces in
- * "/Applications/My App/bin/server --port 3000" belong to the path. A word
- * with a path separator before any `=` is part of the path, so
+ * An unquoted path target runs up to the first flag or quoted argument, so
+ * the spaces in "/Applications/My App/bin/server --port 3000" belong to the
+ * path. A word with a path separator before any `=` is part of the path, so
  * "/Applications/App -Beta/bin/server" stays whole.
  */
 export function splitCommand(input: string): {
@@ -177,13 +178,13 @@ export function splitCommand(input: string): {
 } {
   const trimmed = input.trim();
   if (looksLikePath(trimmed)) {
-    const flag = PATH_FLAG.exec(trimmed);
-    if (!flag) {
+    const split = PATH_END.exec(trimmed);
+    if (!split) {
       return { command: trimmed, args: [] };
     }
     return {
-      command: trimmed.slice(0, flag.index),
-      args: tokenize(trimmed.slice(flag.index), trimmed),
+      command: trimmed.slice(0, split.index),
+      args: tokenize(trimmed.slice(split.index), trimmed),
     };
   }
 
@@ -191,28 +192,23 @@ export function splitCommand(input: string): {
   return { command, args };
 }
 
-const PATH_FLAG = /\s+(?=--?[A-Za-z0-9][^\s/\\=]*(?:=\S*)?(?:\s|$))/;
+const PATH_END = /\s+(?=['"]|--?[A-Za-z0-9][^\s/\\=]*(?:=\S*)?(?:\s|$))/;
 
-// A token is a run of unquoted text and quoted strings. A quote the first
-// alternative cannot close lands in the capture group.
-const TOKEN = /(?:[^\s'"]+|'[^']*'|"(?:[^"\\]|\\[\s\S])*")+|(['"])/g;
-const QUOTED = /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"/g;
+// A quoted start the alternatives cannot close lands in the `unclosed` group.
+const TOKEN =
+  /(?=\S)(?:'(?<single>[^']*)'|"(?<double>(?:[^"\\]|\\[\s\S])*)"|(?<unclosed>['"]))?(?<rest>\S*)/g;
 
 function tokenize(input: string, command: string): string[] {
   const tokens: string[] = [];
-  for (const [token, unclosed] of input.matchAll(TOKEN)) {
+  for (const { groups } of input.matchAll(TOKEN)) {
+    const { single, double, unclosed, rest = "" } = groups ?? {};
     if (unclosed) {
       throw new Error(
         `Unterminated ${unclosed} quote in command: ${command}. Close the quote or pass the argument with --args.`,
       );
     }
-    tokens.push(
-      token.replace(
-        QUOTED,
-        (_, single: string | undefined, double: string | undefined) =>
-          single ?? (double ?? "").replace(/\\(["\\])/g, "$1"),
-      ),
-    );
+    const quoted = single ?? double?.replace(/\\(["\\])/g, "$1") ?? "";
+    tokens.push(quoted + rest);
   }
   return tokens;
 }
