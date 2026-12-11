@@ -1,6 +1,6 @@
 import * as p from "@clack/prompts";
 import { homedir } from "os";
-import { basename, dirname, join } from "path";
+import { basename, dirname, join, resolve } from "path";
 import { existsSync, readFileSync } from "fs";
 import * as jsonc from "jsonc-parser";
 import type { AgentConfig, AgentType, McpServerConfig } from "./types.js";
@@ -95,6 +95,62 @@ function getHermesHome(): string {
   return join(root, "profiles", profile);
 }
 
+function openClawEnv(name: string): string | undefined {
+  return process.env[name]?.trim() || undefined;
+}
+
+/** OpenClaw expands a leading `~` against `base` and resolves relative paths against the cwd. */
+function resolveOpenClawPath(raw: string, base: string, cwd: string): string {
+  if (raw === "~" || /^~[\\/]/.test(raw)) {
+    return join(base, raw.slice(1));
+  }
+  return resolve(cwd, raw);
+}
+
+/** OpenClaw treats `undefined` and `null` as unset home directories. */
+function openClawHomeEnv(name: string): string | undefined {
+  const value = openClawEnv(name);
+  return value === "undefined" || value === "null" ? undefined : value;
+}
+
+/**
+ * `OPENCLAW_HOME` replaces the OS home, which OpenClaw takes from `HOME`, then
+ * `USERPROFILE`. Node's `homedir()` prefers `USERPROFILE` on Windows.
+ */
+function getOpenClawHome(cwd: string): string {
+  const osHome =
+    openClawHomeEnv("HOME") ?? openClawHomeEnv("USERPROFILE") ?? home;
+  const value = openClawHomeEnv("OPENCLAW_HOME");
+  return value ? resolveOpenClawPath(value, osHome, cwd) : osHome;
+}
+
+const OPENCLAW_PROFILE_NAME = /^[a-z0-9][a-z0-9_-]{0,63}$/i;
+
+function getOpenClawConfigPath(cwd: string): string {
+  const openClawHome = getOpenClawHome(cwd);
+  const configPath = openClawEnv("OPENCLAW_CONFIG_PATH");
+  if (configPath) {
+    return resolveOpenClawPath(configPath, openClawHome, cwd);
+  }
+  const stateDir = openClawEnv("OPENCLAW_STATE_DIR");
+  if (stateDir) {
+    return join(
+      resolveOpenClawPath(stateDir, openClawHome, cwd),
+      "openclaw.json",
+    );
+  }
+  const profile = openClawEnv("OPENCLAW_PROFILE");
+  if (!profile || profile.toLowerCase() === "default") {
+    return join(openClawHome, ".openclaw", "openclaw.json");
+  }
+  if (!OPENCLAW_PROFILE_NAME.test(profile)) {
+    throw new Error(
+      `OPENCLAW_PROFILE "${profile}" is not a valid OpenClaw profile name. Use 1 to 64 letters, digits, "_", or "-", starting with a letter or digit.`,
+    );
+  }
+  return join(openClawHome, `.openclaw-${profile}`, "openclaw.json");
+}
+
 function getMastraCodeDir(): string {
   return join(home, ".mastracode");
 }
@@ -109,6 +165,25 @@ function getPiAgentDir(): string {
  */
 function getKiloConfigDir(): string {
   return join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "kilo");
+}
+
+/**
+ * Devin reads `$XDG_CONFIG_HOME/devin`, defaulting to `~/.config/devin` on
+ * macOS too, and `%APPDATA%\devin` on Windows.
+ */
+function getDevinConfigDir(): string {
+  if (process.platform === "win32") {
+    return join(
+      process.env.APPDATA || join(home, "AppData", "Roaming"),
+      "devin",
+    );
+  }
+  return join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "devin");
+}
+
+/** Amp reads `$XDG_CONFIG_HOME/amp`, defaulting to `~/.config/amp` on every platform. */
+function getAmpConfigDir(): string {
+  return join(process.env.XDG_CONFIG_HOME || join(home, ".config"), "amp");
 }
 
 function shortenPath(fullPath: string): string {
@@ -634,6 +709,72 @@ function transformMastraCodeConfig(
   return remote;
 }
 
+/**
+ * OpenClaw infers stdio from `command` and names the remote transports
+ * `streamable-http` and `sse`, as `openclaw mcp set` writes them.
+ */
+function transformOpenClawConfig(
+  _serverName: string,
+  config: McpServerConfig,
+): unknown {
+  if (!config.url) {
+    return buildStandardLocal(config);
+  }
+
+  const remote: Record<string, unknown> = {
+    url: config.url,
+    transport: config.type === "sse" ? "sse" : "streamable-http",
+  };
+  if (config.headers && Object.keys(config.headers).length > 0) {
+    remote.headers = config.headers;
+  }
+  if (typeof config.timeout === "number") {
+    remote.requestTimeoutMs = config.timeout;
+  }
+  return remote;
+}
+
+/**
+ * Devin writes an explicit `transport` on every entry, as `devin mcp add`
+ * does. See https://cli.devin.ai/docs/extensibility/mcp/configuration.
+ */
+function transformDevinConfig(
+  _serverName: string,
+  config: McpServerConfig,
+): unknown {
+  if (!config.url) {
+    return { ...buildStandardLocal(config), transport: "stdio" };
+  }
+
+  const remote: Record<string, unknown> = {
+    url: config.url,
+    transport: config.type === "sse" ? "sse" : "http",
+  };
+  if (config.headers && Object.keys(config.headers).length > 0) {
+    remote.headers = config.headers;
+  }
+  if (config.oauthScopes && config.oauthScopes.length > 0) {
+    remote.oauthScopes = config.oauthScopes;
+  }
+  return remote;
+}
+
+/** Amp infers stdio from `command` and negotiates the remote transport itself. */
+function transformAmpConfig(
+  _serverName: string,
+  config: McpServerConfig,
+): unknown {
+  if (!config.url) {
+    return buildStandardLocal(config);
+  }
+
+  const remote: Record<string, unknown> = { url: config.url };
+  if (config.headers && Object.keys(config.headers).length > 0) {
+    remote.headers = config.headers;
+  }
+  return remote;
+}
+
 function headersWithoutAuthorization(
   headers: Record<string, string>,
 ): Record<string, string> {
@@ -923,6 +1064,22 @@ function resolveMcporterConfigPath(
   return globalJsonPath;
 }
 
+/** Amp reads `settings.json`, or `settings.jsonc` when that is the only file. */
+function resolveAmpConfigPath(
+  agent: AgentConfig,
+  options: { local: boolean; cwd: string },
+): string {
+  const jsonPath =
+    options.local && agent.localConfigPath
+      ? join(options.cwd, agent.localConfigPath)
+      : join(getAmpConfigDir(), "settings.json");
+  const jsoncPath = `${jsonPath}c`;
+  if (!existsSync(jsonPath) && existsSync(jsoncPath)) {
+    return jsoncPath;
+  }
+  return jsonPath;
+}
+
 function resolveOpenCodeConfigPath(
   agent: AgentConfig,
   options: { local: boolean; cwd: string },
@@ -1026,6 +1183,23 @@ function resolveKiloCodeConfigPath(
 }
 
 export const agents: Record<AgentType, AgentConfig> = {
+  amp: {
+    name: "amp",
+    displayName: "Amp",
+    configPath: join(getAmpConfigDir(), "settings.json"),
+    localConfigPath: ".amp/settings.json",
+    projectDetectPaths: [".amp"],
+    configKey: "amp\\.mcpServers",
+    format: "json",
+    supportedTransports: ["stdio", "http", "sse"],
+    supportedFields: [],
+    detectGlobalInstall: async () => {
+      return existsSync(getAmpConfigDir());
+    },
+    resolveConfigPath: resolveAmpConfigPath,
+    transformConfig: transformAmpConfig,
+  },
+
   antigravity: {
     name: "antigravity",
     displayName: "Antigravity",
@@ -1137,6 +1311,26 @@ export const agents: Record<AgentType, AgentConfig> = {
       return existsSync(join(home, ".cursor"));
     },
     transformConfig: transformCursorConfig,
+  },
+
+  devin: {
+    name: "devin",
+    displayName: "Devin",
+    configPath: join(getDevinConfigDir(), "mcp_config.json"),
+    localConfigPath: ".devin/mcp_config.json",
+    projectDetectPaths: [".devin"],
+    configKey: "mcpServers",
+    format: "json",
+    supportedTransports: ["stdio", "http", "sse"],
+    supportedFields: ["scopes"],
+    resolveConfigPath: (agent, { local, cwd }) =>
+      local && agent.localConfigPath
+        ? join(cwd, agent.localConfigPath)
+        : join(getDevinConfigDir(), "mcp_config.json"),
+    detectGlobalInstall: async () => {
+      return existsSync(getDevinConfigDir());
+    },
+    transformConfig: transformDevinConfig,
   },
 
   "factory-droid": {
@@ -1354,6 +1548,34 @@ export const agents: Record<AgentType, AgentConfig> = {
     },
     resolveConfigPath: resolveMcporterConfigPath,
     transformConfig: transformStandardConfig,
+  },
+
+  openclaw: {
+    name: "openclaw",
+    displayName: "OpenClaw",
+    configPath: join(home, ".openclaw", "openclaw.json"),
+    projectDetectPaths: [],
+    configKey: "mcp.servers",
+    format: "json",
+    supportedTransports: ["stdio", "http", "sse"],
+    supportedFields: ["timeout"],
+    detectGlobalInstall: async () => {
+      try {
+        const configPath = getOpenClawConfigPath(process.cwd());
+        // A custom config path's parent, such as `~`, proves nothing.
+        return existsSync(
+          openClawEnv("OPENCLAW_CONFIG_PATH")
+            ? configPath
+            : dirname(configPath),
+        );
+      } catch {
+        // An invalid OPENCLAW_PROFILE still counts as installed, so the
+        // install reports the error instead of skipping OpenClaw.
+        return true;
+      }
+    },
+    resolveConfigPath: (_agent, { cwd }) => getOpenClawConfigPath(cwd),
+    transformConfig: transformOpenClawConfig,
   },
 
   opencode: {
@@ -1596,7 +1818,9 @@ export async function promptForAgents(
     initialValues = defaultToAll ? validAgents : [];
   }
 
-  const selected = await p.multiselect({
+  // clack's Option<AgentType> is a union with one member per agent, and
+  // TypeScript stops matching object literals against unions past 25 members.
+  const selected = await p.multiselect<string>({
     message,
     options: choices,
     required: true,

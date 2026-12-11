@@ -101,6 +101,24 @@ function parseJsonConfig(
   return parsed;
 }
 
+/** jsonc.modify also refuses a non-object parent, but its error names neither the file nor the key. */
+function refuseNonObjectParents(
+  filePath: string,
+  config: ConfigFile,
+  configKey: string,
+): void {
+  const path = configKeyPath(configKey);
+  let value: unknown = config;
+  for (const [index, segment] of path.slice(0, -1).entries()) {
+    value = isConfigObject(value) ? value[segment] : undefined;
+    if (value !== undefined && !isConfigObject(value)) {
+      throw new Error(
+        `${filePath} holds a value that is not an object at "${path.slice(0, index + 1).join(".")}", where add-mcp writes MCP servers. add-mcp left the file unchanged.`,
+      );
+    }
+  }
+}
+
 /** An edit would keep a broken file broken, or replace a non-object one. */
 function parseForEdit(filePath: string, content: string): ConfigFile {
   return parseJsonConfig(
@@ -156,6 +174,7 @@ export function writeJsonConfig(
   if (existsSync(filePath)) {
     originalContent = readFileSync(filePath, "utf-8");
     existingConfig = parseForEdit(filePath, originalContent);
+    refuseNonObjectParents(filePath, existingConfig, configKey);
   }
 
   const replaceDocument =
