@@ -1,7 +1,10 @@
 # Changelog
 
-## [2.7.1] - 2026-12-10
+## [Unreleased]
 
+- add the `openclaw` agent. It installs globally into `mcp.servers` in `openclaw.json`, found the way OpenClaw finds it (`OPENCLAW_CONFIG_PATH`, `OPENCLAW_STATE_DIR`, `OPENCLAW_PROFILE`, `OPENCLAW_HOME`, default `~/.openclaw/openclaw.json`); `--timeout` is written as `requestTimeoutMs`.
+- add the `devin` agent for Devin CLI and Devin Local in Devin Desktop. Project installs write `.devin/mcp_config.json` and global installs write `$XDG_CONFIG_HOME/devin/mcp_config.json` (default `~/.config/devin`, `%APPDATA%\devin` on Windows); `--scopes` is written as `oauthScopes`.
+- add the `amp` agent (alias `ampcode`). It writes the `amp.mcpServers` key in `.amp/settings.json` for project installs and `$XDG_CONFIG_HOME/amp/settings.json` (default `~/.config/amp/settings.json`) for global installs, keeping the file's other settings and comments.
 - fix `upsertServer`, `installServer`, and `add-mcp sync` writing remote servers into Claude Desktop's `claude_desktop_config.json`, which only takes stdio servers. Installs to an agent that doesn't support the server's transport now fail without touching the file, and `sync` lists those targets as skipped.
 - `add-mcp <url> -y` skips agents that don't support the server's transport when it picks the agents itself, as `--all` does, instead of exiting 1. `-a claude-desktop` with a URL still fails.
 
